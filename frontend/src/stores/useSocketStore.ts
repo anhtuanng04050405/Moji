@@ -177,13 +177,13 @@ export const useSocketStore = create<SocketState>((set, get) => ({
   joinConversation: (conversationId: string) => {
     const socket = get().socket;
     if (!socket || !conversationId) return;
-    socket.emit("join-conversation", conversationId);
+    socket.emit("join-conversation", { conversationId });
   },
 
   leaveConversation: (conversationId: string) => {
     const socket = get().socket;
     if (!socket || !conversationId) return;
-    socket.emit("leave-conversation", conversationId);
+    socket.emit("leave-conversation", { conversationId });
   },
 
   isUserOnline: (userId?: string | null) => {
