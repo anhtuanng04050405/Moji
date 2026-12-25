@@ -2,6 +2,10 @@ import mongoose from "mongoose";
 import Friend from "../models/Friend.js";
 import FriendRequest from "../models/FriendRequest.js";
 import User from "../models/User.js";
+import {
+  emitFriendRequestAccepted,
+  emitFriendRequestReceived,
+} from "../socket/index.js";
 
 const pair = (a, b) => (a < b ? [a, b] : [b, a]);
 
@@ -53,6 +57,12 @@ export const sendFriendRequest = async (req, res) => {
       message: message?.trim(),
     });
 
+    const populatedRequest = await FriendRequest.findById(request._id)
+      .populate("from", "_id username displayName avatarUrl lastSeen")
+      .lean();
+
+    emitFriendRequestReceived(to.toString(), populatedRequest || request);
+
     return res.status(201).json({
       message: "Gửi lời mời kết bạn thành công",
       requestId: request._id,
@@ -93,9 +103,24 @@ export const acceptFriendRequest = async (req, res) => {
 
     await FriendRequest.findByIdAndDelete(requestId);
 
-    const fromUser = await User.findById(request.from)
-      .select("_id username displayName avatarUrl")
-      .lean();
+    const [fromUser, accepterUser] = await Promise.all([
+      User.findById(request.from)
+        .select("_id username displayName avatarUrl lastSeen")
+        .lean(),
+      User.findById(userId)
+        .select("_id username displayName avatarUrl lastSeen")
+        .lean(),
+    ]);
+
+    if (accepterUser) {
+      emitFriendRequestAccepted(request.from.toString(), {
+        _id: accepterUser._id,
+        username: accepterUser.username,
+        displayName: accepterUser.displayName,
+        avatarUrl: accepterUser.avatarUrl,
+        lastSeen: accepterUser.lastSeen ?? null,
+      });
+    }
 
     return res.status(200).json({
       message: "Chấp nhận lời mời kết bạn thành công",
@@ -105,6 +130,7 @@ export const acceptFriendRequest = async (req, res) => {
             username: fromUser.username,
             displayName: fromUser.displayName,
             avatarUrl: fromUser.avatarUrl,
+            lastSeen: fromUser.lastSeen ?? null,
           }
         : null,
     });
@@ -152,8 +178,8 @@ export const getAllFriends = async (req, res) => {
     const friendships = await Friend.find({
       $or: [{ userA: userId }, { userB: userId }],
     })
-      .populate("userA", "_id username displayName avatarUrl")
-      .populate("userB", "_id username displayName avatarUrl")
+      .populate("userA", "_id username displayName avatarUrl lastSeen")
+      .populate("userB", "_id username displayName avatarUrl lastSeen")
       .lean();
 
     if (!friendships.length) {

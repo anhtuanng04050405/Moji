@@ -17,7 +17,8 @@
     { "name": "Users", "description": "Thông tin cá nhân, cập nhật hồ sơ, tìm kiếm người dùng" },
     { "name": "Friends", "description": "Gửi / chấp nhận / từ chối lời mời kết bạn và danh sách bạn bè" },
     { "name": "Conversations", "description": "Tạo và lấy cuộc hội thoại (direct/group), phân trang tin nhắn, đánh dấu đã xem" },
-    { "name": "Messages", "description": "Gửi tin nhắn trực tiếp và tin nhắn nhóm" }
+    { "name": "Messages", "description": "Gửi tin nhắn trực tiếp và tin nhắn nhóm" },
+    { "name": "Uploads", "description": "Tải lên hình ảnh và tệp đính kèm qua Supabase Storage" }
   ],
   "components": {
     "securitySchemes": {
@@ -41,7 +42,8 @@
           "_id": { "type": "string", "example": "67c1f2a9c2e8a12345678901" },
           "username": { "type": "string", "example": "tuan.moji" },
           "displayName": { "type": "string", "example": "Nguyễn Tuấn" },
-          "avatarUrl": { "type": "string", "nullable": true, "example": null }
+          "avatarUrl": { "type": "string", "nullable": true, "example": null },
+          "lastSeen": { "type": "string", "format": "date-time", "nullable": true, "example": null }
         }
       },
       "User": {
@@ -55,6 +57,7 @@
           "avatarId": { "type": "string", "nullable": true },
           "bio": { "type": "string", "example": "Xin chào, mình dùng Moji!" },
           "phone": { "type": "string", "example": "0901234567" },
+          "lastSeen": { "type": "string", "format": "date-time", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
@@ -187,6 +190,10 @@
           "senderId": { "type": "string", "example": "67c1f2a9c2e8a12345678901" },
           "content": { "type": "string", "example": "Xin chào!" },
           "imgUrl": { "type": "string", "nullable": true },
+          "fileUrl": { "type": "string", "nullable": true },
+          "fileName": { "type": "string", "nullable": true },
+          "fileType": { "type": "string", "nullable": true },
+          "fileSize": { "type": "number", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
@@ -198,7 +205,11 @@
           "recipientId": { "type": "string", "description": "ObjectId người nhận (phải là bạn bè)", "example": "67c1f2a9c2e8a12345678902" },
           "conversationId": { "type": "string", "description": "Tùy chọn; nếu bỏ trống hệ thống tự tìm hoặc tạo hội thoại direct mới" },
           "content": { "type": "string", "example": "Chào bạn, dạo này khỏe không?" },
-          "imgUrl": { "type": "string", "example": "" }
+          "imgUrl": { "type": "string", "example": "" },
+          "fileUrl": { "type": "string", "example": "" },
+          "fileName": { "type": "string", "example": "" },
+          "fileType": { "type": "string", "example": "" },
+          "fileSize": { "type": "number", "example": 0 }
         }
       },
       "SendGroupMessageBody": {
@@ -207,7 +218,11 @@
         "properties": {
           "conversationId": { "type": "string", "description": "ObjectId của nhóm chat", "example": "67c1f600c2e8a12345678910" },
           "content": { "type": "string", "example": "Chào cả nhóm!" },
-          "imgUrl": { "type": "string", "example": "" }
+          "imgUrl": { "type": "string", "example": "" },
+          "fileUrl": { "type": "string", "example": "" },
+          "fileName": { "type": "string", "example": "" },
+          "fileType": { "type": "string", "example": "" },
+          "fileSize": { "type": "number", "example": 0 }
         }
       }
     }
@@ -398,6 +413,90 @@
             }
           },
           "400": { "description": "Thiếu query username", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/users/uploadAvatar": {
+      "post": {
+        "tags": ["Users"],
+        "summary": "Tải lên và cập nhật ảnh đại diện (alias: /users/upload-avatar)",
+        "description": "Gửi `multipart/form-data` với trường `file` (JPEG/PNG/WEBP/GIF, tối đa 5MB). Hỗ trợ đường dẫn alias `POST /users/upload-avatar`.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "format": "binary" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cập nhật ảnh đại diện thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string", "example": "Cập nhật ảnh đại diện thành công" },
+                    "avatarUrl": { "type": "string" },
+                    "avatarId": { "type": "string" },
+                    "user": { "$ref": "#/components/schemas/User" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Thiếu tệp hoặc tệp không hợp lệ", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/uploads": {
+      "post": {
+        "tags": ["Uploads"],
+        "summary": "Tải lên hình ảnh hoặc tệp đính kèm cho tin nhắn",
+        "description": "Gửi `multipart/form-data` với trường `file` (ảnh tối đa 10MB, tệp khác tối đa 25MB).",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "format": "binary" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tải tệp lên thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": { "type": "string" },
+                    "key": { "type": "string" },
+                    "fileName": { "type": "string" },
+                    "fileType": { "type": "string" },
+                    "fileSize": { "type": "number" },
+                    "isImage": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Thiếu tệp, định dạng hoặc dung lượng không hợp lệ", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
         }
       }
     },

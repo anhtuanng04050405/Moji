@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Conversation from "../models/Conversation.js";
 import Message from "../models/Message.js";
+import { emitNewGroup, emitReadMessage } from "../socket/index.js";
 
 const formatConversation = (convo) => {
   const obj = typeof convo.toObject === "function" ? convo.toObject() : convo;
@@ -10,6 +11,7 @@ const formatConversation = (convo) => {
     username: p.userId?.username,
     displayName: p.userId?.displayName,
     avatarUrl: p.userId?.avatarUrl ?? null,
+    lastSeen: p.userId?.lastSeen ?? null,
     joinedAt: p.joinedAt,
   }));
 
@@ -101,12 +103,20 @@ export const createConversation = async (req, res) => {
     }
 
     await conversation.populate([
-      { path: "participants.userId", select: "_id username displayName avatarUrl" },
+      {
+        path: "participants.userId",
+        select: "_id username displayName avatarUrl lastSeen",
+      },
       { path: "seenBy", select: "_id username displayName avatarUrl" },
       { path: "lastMessage.senderId", select: "_id username displayName avatarUrl" },
     ]);
 
-    return res.status(201).json({ conversation: formatConversation(conversation) });
+    const formatted = formatConversation(conversation);
+    if (type === "group") {
+      emitNewGroup(formatted);
+    }
+
+    return res.status(201).json({ conversation: formatted });
   } catch (error) {
     console.error("Lỗi khi tạo conversation:", error);
     return res.status(500).json({ message: "Lỗi hệ thống" });
@@ -129,7 +139,7 @@ export const getConversations = async (req, res) => {
         .limit(limit)
         .populate({
           path: "participants.userId",
-          select: "_id username displayName avatarUrl",
+          select: "_id username displayName avatarUrl lastSeen",
         })
         .populate({
           path: "lastMessage.senderId",
@@ -258,6 +268,17 @@ export const markAsSeen = async (req, res) => {
       },
       { new: true }
     );
+
+    const participantIds = conversation.participants.map((p) =>
+      p.userId.toString()
+    );
+    emitReadMessage({
+      conversationId,
+      participantIds,
+      seenBy: updated?.seenBy || [],
+      userId,
+      lastMessageAt: updated?.lastMessageAt || null,
+    });
 
     return res.status(200).json({
       message: "Marked as seen",

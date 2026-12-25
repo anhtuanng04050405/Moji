@@ -1,20 +1,90 @@
 import mongoose from "mongoose";
 import Conversation from "../models/Conversation.js";
 import Message from "../models/Message.js";
+import { emitNewMessage } from "../socket/index.js";
 import { updateConversationAfterCreateMessage } from "../utils/messageHelper.js";
+
+const POPULATE_USER_FIELDS = "_id username displayName avatarUrl lastSeen";
+
+const formatConversationForSocket = (convo) => {
+  const obj = typeof convo.toObject === "function" ? convo.toObject() : convo;
+
+  const participants = (obj.participants || []).map((p) => ({
+    _id: p.userId?._id ?? p.userId,
+    username: p.userId?.username,
+    displayName: p.userId?.displayName,
+    avatarUrl: p.userId?.avatarUrl ?? null,
+    lastSeen: p.userId?.lastSeen ?? null,
+    joinedAt: p.joinedAt,
+  }));
+
+  const unreadCounts =
+    obj.unreadCounts instanceof Map
+      ? Object.fromEntries(obj.unreadCounts)
+      : obj.unreadCounts || {};
+
+  return {
+    ...obj,
+    participants,
+    unreadCounts,
+  };
+};
+
+const normalizeFileMetadata = ({ fileUrl, fileName, fileType, fileSize } = {}) => {
+  const trimmedFileUrl = typeof fileUrl === "string" ? fileUrl.trim() : "";
+  const trimmedFileName = typeof fileName === "string" ? fileName.trim() : "";
+  const trimmedFileType = typeof fileType === "string" ? fileType.trim() : "";
+  const numericFileSize =
+    typeof fileSize === "number" && Number.isFinite(fileSize) && fileSize >= 0
+      ? fileSize
+      : undefined;
+
+  return {
+    trimmedFileUrl,
+    trimmedFileName,
+    trimmedFileType,
+    numericFileSize,
+  };
+};
+
+const populateAndEmitNewMessage = async (conversation, message) => {
+  await conversation.populate([
+    { path: "participants.userId", select: POPULATE_USER_FIELDS },
+    { path: "seenBy", select: POPULATE_USER_FIELDS },
+    { path: "lastMessage.senderId", select: POPULATE_USER_FIELDS },
+  ]);
+
+  const formattedConversation = formatConversationForSocket(conversation);
+  emitNewMessage(formattedConversation, message);
+};
 
 export const sendDirectMessage = async (req, res) => {
   try {
-    const { recipientId, content, conversationId, imgUrl } = req.body || {};
+    const {
+      recipientId,
+      content,
+      conversationId,
+      imgUrl,
+      fileUrl,
+      fileName,
+      fileType,
+      fileSize,
+    } = req.body || {};
     const senderId = req.user._id;
 
     const trimmedContent = typeof content === "string" ? content.trim() : "";
     const trimmedImgUrl = typeof imgUrl === "string" ? imgUrl.trim() : "";
+    const {
+      trimmedFileUrl,
+      trimmedFileName,
+      trimmedFileType,
+      numericFileSize,
+    } = normalizeFileMetadata({ fileUrl, fileName, fileType, fileSize });
 
-    if (!trimmedContent && !trimmedImgUrl) {
+    if (!trimmedContent && !trimmedImgUrl && !trimmedFileUrl) {
       return res
         .status(400)
-        .json({ message: "Thiếu nội dung tin nhắn hoặc hình ảnh" });
+        .json({ message: "Thiếu nội dung tin nhắn, hình ảnh hoặc tệp đính kèm" });
     }
 
     let conversation = null;
@@ -64,10 +134,15 @@ export const sendDirectMessage = async (req, res) => {
       senderId,
       content: trimmedContent || undefined,
       imgUrl: trimmedImgUrl || undefined,
+      fileUrl: trimmedFileUrl || undefined,
+      fileName: trimmedFileName || undefined,
+      fileType: trimmedFileType || undefined,
+      fileSize: numericFileSize,
     });
 
     updateConversationAfterCreateMessage(conversation, message, senderId);
     await conversation.save();
+    await populateAndEmitNewMessage(conversation, message);
 
     return res.status(201).json({ message });
   } catch (error) {
@@ -78,17 +153,24 @@ export const sendDirectMessage = async (req, res) => {
 
 export const sendGroupMessage = async (req, res) => {
   try {
-    const { content, imgUrl } = req.body || {};
+    const { content, imgUrl, fileUrl, fileName, fileType, fileSize } =
+      req.body || {};
     const senderId = req.user._id;
     const conversation = req.conversation;
 
     const trimmedContent = typeof content === "string" ? content.trim() : "";
     const trimmedImgUrl = typeof imgUrl === "string" ? imgUrl.trim() : "";
+    const {
+      trimmedFileUrl,
+      trimmedFileName,
+      trimmedFileType,
+      numericFileSize,
+    } = normalizeFileMetadata({ fileUrl, fileName, fileType, fileSize });
 
-    if (!trimmedContent && !trimmedImgUrl) {
+    if (!trimmedContent && !trimmedImgUrl && !trimmedFileUrl) {
       return res
         .status(400)
-        .json({ message: "Thiếu nội dung tin nhắn hoặc hình ảnh" });
+        .json({ message: "Thiếu nội dung tin nhắn, hình ảnh hoặc tệp đính kèm" });
     }
 
     if (conversation.type !== "group") {
@@ -102,10 +184,15 @@ export const sendGroupMessage = async (req, res) => {
       senderId,
       content: trimmedContent || undefined,
       imgUrl: trimmedImgUrl || undefined,
+      fileUrl: trimmedFileUrl || undefined,
+      fileName: trimmedFileName || undefined,
+      fileType: trimmedFileType || undefined,
+      fileSize: numericFileSize,
     });
 
     updateConversationAfterCreateMessage(conversation, message, senderId);
     await conversation.save();
+    await populateAndEmitNewMessage(conversation, message);
 
     return res.status(201).json({ message });
   } catch (error) {

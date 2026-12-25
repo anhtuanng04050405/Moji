@@ -20,6 +20,20 @@ const messageSchema = new mongoose.Schema(
     imgUrl: {
       type: String,
     },
+    fileUrl: {
+      type: String,
+    },
+    fileName: {
+      type: String,
+      trim: true,
+    },
+    fileType: {
+      type: String,
+      trim: true,
+    },
+    fileSize: {
+      type: Number,
+    },
   },
   {
     timestamps: true,

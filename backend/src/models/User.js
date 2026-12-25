@@ -39,6 +39,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       sparse: true,
     },
+    lastSeen: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

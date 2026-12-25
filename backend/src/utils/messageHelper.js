@@ -8,7 +8,13 @@ export const updateConversationAfterCreateMessage = (
     lastMessageAt: message.createdAt,
     lastMessage: {
       _id: message._id.toString(),
-      content: message.content || (message.imgUrl ? "[Hình ảnh]" : ""),
+      content:
+        message.content ||
+        (message.imgUrl
+          ? "[Hình ảnh]"
+          : message.fileUrl
+            ? `📎 ${message.fileName || "Tệp đính kèm"}`
+            : ""),
       senderId,
       createdAt: message.createdAt,
     },
