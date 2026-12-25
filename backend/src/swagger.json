@@ -1,0 +1,730 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Moji Chat API",
+    "version": "1.0.0",
+    "description": "Tài liệu API tương tác trực tiếp (Swagger UI) cho ứng dụng chat Moji.\n\n### Cách test nhanh các API có bảo vệ (JWT):\n1. Gọi **POST /auth/signup** để tạo tài khoản mới.\n2. Gọi **POST /auth/signin** để đăng nhập → copy giá trị `accessToken` trong response (đồng thời cookie `refreshToken` HttpOnly tự động được lưu trên trình duyệt).\n3. Bấm nút **Authorize** (ổ khóa góc trên bên phải) → dán `accessToken` (không cần gõ chữ `Bearer`) → bấm **Authorize**.\n4. Test trực tiếp tất cả API ở mục **Users**, **Friends**, **Conversations**, **Messages**, cũng như **POST /auth/refresh** và **POST /auth/signout**."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5001/api",
+      "description": "Local Development Server"
+    }
+  ],
+  "tags": [
+    { "name": "Health", "description": "Kiểm tra trạng thái server" },
+    { "name": "Auth", "description": "Đăng ký, đăng nhập, làm mới token, đăng xuất (JWT + HttpOnly Cookie + Session)" },
+    { "name": "Users", "description": "Thông tin cá nhân, cập nhật hồ sơ, tìm kiếm người dùng" },
+    { "name": "Friends", "description": "Gửi / chấp nhận / từ chối lời mời kết bạn và danh sách bạn bè" },
+    { "name": "Conversations", "description": "Tạo và lấy cuộc hội thoại (direct/group), phân trang tin nhắn, đánh dấu đã xem" },
+    { "name": "Messages", "description": "Gửi tin nhắn trực tiếp và tin nhắn nhóm" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Nhập JWT accessToken lấy từ POST /auth/signin (không cần tiền tố 'Bearer ')"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "example": "Thông báo lỗi" }
+        }
+      },
+      "UserSummary": {
+        "type": "object",
+        "properties": {
+          "_id": { "type": "string", "example": "67c1f2a9c2e8a12345678901" },
+          "username": { "type": "string", "example": "tuan.moji" },
+          "displayName": { "type": "string", "example": "Nguyễn Tuấn" },
+          "avatarUrl": { "type": "string", "nullable": true, "example": null }
+        }
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "_id": { "type": "string", "example": "67c1f2a9c2e8a12345678901" },
+          "username": { "type": "string", "example": "tuan.moji" },
+          "email": { "type": "string", "format": "email", "example": "tuan@example.com" },
+          "displayName": { "type": "string", "example": "Nguyễn Tuấn" },
+          "avatarUrl": { "type": "string", "nullable": true },
+          "avatarId": { "type": "string", "nullable": true },
+          "bio": { "type": "string", "example": "Xin chào, mình dùng Moji!" },
+          "phone": { "type": "string", "example": "0901234567" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SignUpRequest": {
+        "type": "object",
+        "required": ["username", "password", "email", "firstName", "lastName"],
+        "properties": {
+          "username": { "type": "string", "example": "tuan.moji" },
+          "password": { "type": "string", "minLength": 6, "example": "123456" },
+          "email": { "type": "string", "format": "email", "example": "tuan@example.com" },
+          "firstName": { "type": "string", "example": "Tuấn" },
+          "lastName": { "type": "string", "example": "Nguyễn" }
+        }
+      },
+      "SignInRequest": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": { "type": "string", "example": "tuan.moji" },
+          "password": { "type": "string", "example": "123456" }
+        }
+      },
+      "SignInResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "example": "User Nguyễn Tuấn đã logged in!" },
+          "accessToken": { "type": "string", "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." },
+          "userId": { "type": "string", "example": "67c1f2a9c2e8a12345678901" }
+        }
+      },
+      "UpdateProfileRequest": {
+        "type": "object",
+        "properties": {
+          "displayName": { "type": "string", "example": "Nguyễn Anh Tuấn" },
+          "bio": { "type": "string", "maxLength": 500, "example": "Đang xây dựng app chat Moji" },
+          "phone": { "type": "string", "example": "0901234567" },
+          "email": { "type": "string", "format": "email", "example": "tuan.new@example.com" }
+        }
+      },
+      "FriendRequest": {
+        "type": "object",
+        "properties": {
+          "_id": { "type": "string", "example": "67c1f501c2e8a12345678902" },
+          "from": { "oneOf": [{ "type": "string" }, { "$ref": "#/components/schemas/UserSummary" }] },
+          "to": { "oneOf": [{ "type": "string" }, { "$ref": "#/components/schemas/UserSummary" }] },
+          "message": { "type": "string", "example": "Kết bạn với mình nhé!" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SendFriendRequestBody": {
+        "type": "object",
+        "required": ["to"],
+        "properties": {
+          "to": { "type": "string", "description": "ObjectId của người nhận", "example": "67c1f2a9c2e8a12345678902" },
+          "message": { "type": "string", "maxLength": 300, "example": "Chào bạn, kết bạn với mình nhé!" }
+        }
+      },
+      "CreateConversationBody": {
+        "type": "object",
+        "required": ["type", "memberIds"],
+        "properties": {
+          "type": { "type": "string", "enum": ["direct", "group"], "example": "group" },
+          "name": { "type": "string", "description": "Bắt buộc khi type = 'group'", "example": "Nhóm Moji Dev" },
+          "memberIds": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Danh sách ObjectId của bạn bè (direct: 1 người, group: >= 2 người khác)",
+            "example": ["67c1f2a9c2e8a12345678902", "67c1f2a9c2e8a12345678903"]
+          }
+        }
+      },
+      "Conversation": {
+        "type": "object",
+        "properties": {
+          "_id": { "type": "string", "example": "67c1f600c2e8a12345678910" },
+          "type": { "type": "string", "enum": ["direct", "group"] },
+          "participants": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/components/schemas/UserSummary" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "joinedAt": { "type": "string", "format": "date-time" }
+                  }
+                }
+              ]
+            }
+          },
+          "group": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "name": { "type": "string", "example": "Nhóm Moji Dev" },
+              "createdBy": { "type": "string" }
+            }
+          },
+          "lastMessage": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "_id": { "type": "string" },
+              "content": { "type": "string" },
+              "senderId": { "oneOf": [{ "type": "string" }, { "$ref": "#/components/schemas/UserSummary" }] },
+              "createdAt": { "type": "string", "format": "date-time" }
+            }
+          },
+          "lastMessageAt": { "type": "string", "format": "date-time", "nullable": true },
+          "seenBy": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/UserSummary" }
+          },
+          "unreadCounts": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" },
+            "example": { "67c1f2a9c2e8a12345678901": 0, "67c1f2a9c2e8a12345678902": 2 }
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "_id": { "type": "string", "example": "67c1f700c2e8a12345678920" },
+          "conversationId": { "type": "string", "example": "67c1f600c2e8a12345678910" },
+          "senderId": { "type": "string", "example": "67c1f2a9c2e8a12345678901" },
+          "content": { "type": "string", "example": "Xin chào!" },
+          "imgUrl": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SendDirectMessageBody": {
+        "type": "object",
+        "required": ["recipientId"],
+        "properties": {
+          "recipientId": { "type": "string", "description": "ObjectId người nhận (phải là bạn bè)", "example": "67c1f2a9c2e8a12345678902" },
+          "conversationId": { "type": "string", "description": "Tùy chọn; nếu bỏ trống hệ thống tự tìm hoặc tạo hội thoại direct mới" },
+          "content": { "type": "string", "example": "Chào bạn, dạo này khỏe không?" },
+          "imgUrl": { "type": "string", "example": "" }
+        }
+      },
+      "SendGroupMessageBody": {
+        "type": "object",
+        "required": ["conversationId"],
+        "properties": {
+          "conversationId": { "type": "string", "description": "ObjectId của nhóm chat", "example": "67c1f600c2e8a12345678910" },
+          "content": { "type": "string", "example": "Chào cả nhóm!" },
+          "imgUrl": { "type": "string", "example": "" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Kiểm tra server đang hoạt động",
+        "responses": {
+          "200": {
+            "description": "Server OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "status": { "type": "string", "example": "ok" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Đăng ký tài khoản mới",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SignUpRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đăng ký thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "message": { "type": "string", "example": "Đăng ký tài khoản thành công!" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Thiếu input, email không hợp lệ hoặc mật khẩu < 6 ký tự", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Username hoặc email đã tồn tại", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/auth/signin": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Đăng nhập (nhận accessToken & lưu HttpOnly cookie refreshToken)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SignInRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đăng nhập thành công (kèm Set-Cookie: refreshToken)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SignInResponse" }
+              }
+            }
+          },
+          "400": { "description": "Thiếu username hoặc password", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "Sai username hoặc password", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Cấp lại accessToken mới từ HttpOnly cookie refreshToken",
+        "description": "Trình duyệt tự động gửi cookie `refreshToken` sau khi bạn gọi `POST /auth/signin` trên cùng origin.",
+        "responses": {
+          "200": {
+            "description": "Cấp lại accessToken thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "accessToken": { "type": "string" } }
+                }
+              }
+            }
+          },
+          "401": { "description": "Không tìm thấy refreshToken trong cookie", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Refresh token không hợp lệ hoặc đã hết hạn", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/auth/signout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Đăng xuất (xóa Session trong DB & xóa cookie refreshToken)",
+        "responses": {
+          "204": { "description": "Đăng xuất thành công (No Content)" }
+        }
+      }
+    },
+    "/users/me": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Lấy thông tin người dùng hiện tại",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Thông tin user (không bao gồm hashedPassword)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "user": { "$ref": "#/components/schemas/User" } }
+                }
+              }
+            }
+          },
+          "401": { "description": "Thiếu access token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Access token hết hạn hoặc không hợp lệ", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["Users"],
+        "summary": "Cập nhật hồ sơ người dùng hiện tại",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateProfileRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cập nhật thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "user": { "$ref": "#/components/schemas/User" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Dữ liệu không hợp lệ", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Email đã được sử dụng", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/users/search": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Tìm kiếm người dùng theo username chính xác",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Username cần tìm",
+            "example": "tuan.moji"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trả về user (hoặc null nếu không tìm thấy)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": { "nullable": true, "$ref": "#/components/schemas/UserSummary" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Thiếu query username", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/friends": {
+      "get": {
+        "tags": ["Friends"],
+        "summary": "Lấy danh sách bạn bè",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Danh sách bạn bè",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "friends": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/UserSummary" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/friends/requests": {
+      "get": {
+        "tags": ["Friends"],
+        "summary": "Lấy danh sách lời mời kết bạn đã gửi và đã nhận",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Danh sách sent & received",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sent": { "type": "array", "items": { "$ref": "#/components/schemas/FriendRequest" } },
+                    "received": { "type": "array", "items": { "$ref": "#/components/schemas/FriendRequest" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Friends"],
+        "summary": "Gửi lời mời kết bạn",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SendFriendRequestBody" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Gửi lời mời thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string" },
+                    "requestId": { "type": "string" },
+                    "request": { "$ref": "#/components/schemas/FriendRequest" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Đã là bạn, đã có lời mời đang chờ, hoặc tự gửi cho mình", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Người dùng (to) không tồn tại", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/friends/requests/{requestId}/accept": {
+      "post": {
+        "tags": ["Friends"],
+        "summary": "Chấp nhận lời mời kết bạn",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "ObjectId của FriendRequest"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chấp nhận thành công, trả về thông tin bạn mới",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string" },
+                    "newFriend": { "$ref": "#/components/schemas/UserSummary" }
+                  }
+                }
+              }
+            }
+          },
+          "403": { "description": "Không có quyền chấp nhận lời mời này", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Không tìm thấy lời mời", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/friends/requests/{requestId}/decline": {
+      "post": {
+        "tags": ["Friends"],
+        "summary": "Từ chối lời mời kết bạn",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "ObjectId của FriendRequest"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Đã từ chối và xóa lời mời" },
+          "403": { "description": "Không có quyền từ chối lời mời này", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Không tìm thấy lời mời", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/conversations": {
+      "get": {
+        "tags": ["Conversations"],
+        "summary": "Lấy danh sách cuộc hội thoại của user (có phân trang)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 20, "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách cuộc hội thoại",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "conversations": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Conversation" }
+                    },
+                    "pagination": {
+                      "type": "object",
+                      "properties": {
+                        "page": { "type": "integer" },
+                        "limit": { "type": "integer" },
+                        "total": { "type": "integer" },
+                        "hasMore": { "type": "boolean" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Conversations"],
+        "summary": "Tạo cuộc hội thoại mới (direct hoặc group)",
+        "description": "Yêu cầu middleware `checkFriendship`: tất cả thành viên trong `memberIds` phải là bạn bè của user hiện tại.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateConversationBody" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tạo hội thoại thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "conversation": { "$ref": "#/components/schemas/Conversation" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Thiếu input hoặc không đủ thành viên", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Có thành viên chưa kết bạn", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/conversations/{conversationId}/messages": {
+      "get": {
+        "tags": ["Conversations"],
+        "summary": "Lấy tin nhắn trong cuộc hội thoại (cursor pagination)",
+        "description": "Hỗ trợ thêm đường dẫn alias `/conversations/{conversationId}/message`.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "conversationId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 50, "minimum": 1, "maximum": 100 } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Giá trị nextCursor từ lần gọi trước để tải tin nhắn cũ hơn" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách tin nhắn sắp xếp tăng dần theo thời gian kèm nextCursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
+                    "nextCursor": { "type": "string", "format": "date-time", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "403": { "description": "Không thuộc cuộc hội thoại", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Conversation không tồn tại", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/conversations/{conversationId}/seen": {
+      "patch": {
+        "tags": ["Conversations"],
+        "summary": "Đánh dấu đã xem tin nhắn trong cuộc hội thoại",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "conversationId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Đã đánh dấu xem và đặt unreadCount của user về 0",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string" },
+                    "seenBy": { "type": "array", "items": { "type": "string" } },
+                    "myUnreadCount": { "type": "integer", "example": 0 }
+                  }
+                }
+              }
+            }
+          },
+          "403": { "description": "Không thuộc cuộc hội thoại", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Conversation không tồn tại", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/messages/direct": {
+      "post": {
+        "tags": ["Messages"],
+        "summary": "Gửi tin nhắn trực tiếp (tự tạo hội thoại nếu chưa có)",
+        "description": "Yêu cầu middleware `checkFriendship`. Tự động reset `seenBy`, cập nhật `lastMessage` và tăng `unreadCounts` cho người nhận.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SendDirectMessageBody" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Gửi tin nhắn thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "message": { "$ref": "#/components/schemas/Message" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Cả content và imgUrl đều rỗng", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Chưa kết bạn với người nhận", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/messages/group": {
+      "post": {
+        "tags": ["Messages"],
+        "summary": "Gửi tin nhắn vào nhóm chat",
+        "description": "Yêu cầu middleware `checkGroupMembership`. Tự động reset `seenBy`, cập nhật `lastMessage` và tăng `unreadCounts` cho các thành viên khác.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SendGroupMessageBody" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Gửi tin nhắn nhóm thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "message": { "$ref": "#/components/schemas/Message" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Thiếu nội dung hoặc conversation không phải group", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Không phải thành viên của nhóm", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Không tìm thấy cuộc trò chuyện", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    }
+  }
+}
